@@ -1,6 +1,7 @@
 import urllib.request
 import urllib.parse
 import json
+import os
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 BASE_CATALOG = 'http://131.123.43.89/live/catalog/live/channels.json?region=TR&language=tr&sort=trending'
@@ -60,13 +61,11 @@ def main():
             if res:
                 resolved.append(res)
     
-    # Orijinal sırayı koru
     order = {ch['id']: i for i, ch in enumerate(channels)}
     resolved.sort(key=lambda x: order.get(x[0]['id'], 999999))
     
-    out_path = '/var/minis/workspace/turkiye_kanallari.m3u'
+    out_path = 'turkiye_kanallari.m3u'
     with open(out_path, 'w', encoding='utf-8') as f:
-        # refresh=1 ile oynatıcılara saatlik otomatik güncelleme komutu veriyoruz
         epg_urls = [
             "https://iptv-org.github.io/epg/guides/tr/digiturk.com.tr.xml",
             "https://iptv-org.github.io/epg/guides/tr/tvplus.com.tr.xml",
@@ -76,33 +75,25 @@ def main():
         for ch, stream_url in resolved:
             name = ch.get('name', 'Unknown').replace('\n', ' ').strip()
             tvg_id = ch.get('ids', {}).get('tvg', '')
-            
-            # Logo düzeltme
             logo = ch.get('images', {}).get('logo', '')
             if logo and logo.startswith('/'):
                 logo = 'http://131.123.43.89' + logo
-            
             group = ', '.join(ch.get('tags', ['Turkey']))
-            # tvg-name ve tvg-id'yi birlikte vererek eşleşme şansını artırıyoruz
             f.write(f'#EXTINF:-1 tvg-id="{tvg_id}" tvg-name="{name}" tvg-logo="{logo}" group-title="{group}",{name}\n')
             f.write(f'{stream_url}\n')
             
-    print(f"Tamamlandı! {len(resolved)}/{len(channels)} kanal başarıyla M3U dosyasına yazıldı: {out_path}")
+    print(f"Tamamlandı! {len(resolved)}/{len(channels)} kanal M3U dosyasına yazıldı.")
 
-    # GitHub Gist Güncelleme
-    try:
-        import os
-        token_path = '/var/minis/workspace/.gist_token'
-        id_path = '/var/minis/workspace/.gist_id'
-        if os.path.exists(token_path) and os.path.exists(id_path):
-            with open(token_path, 'r') as f: token = f.read().strip()
-            with open(id_path, 'r') as f: gist_id = f.read().strip()
+    # Token hem ortam değişkeninden hem de gizli dosyadan okunabilir
+    token = os.environ.get('GIST_TOKEN')
+    if not token and os.path.exists('/var/minis/workspace/.gist_token'):
+        with open('/var/minis/workspace/.gist_token') as f: token = f.read().strip()
+
+    gist_id = '9f92e178f8edb03579cbd4eda14cd2b3'
+    if token and gist_id:
+        try:
             with open(out_path, 'r', encoding='utf-8') as f: content = f.read()
-            
-            payload = json.dumps({
-                'files': { 'playlist.m3u': { 'content': content } }
-            }).encode('utf-8')
-            
+            payload = json.dumps({'files': {'playlist.m3u': {'content': content}}}).encode('utf-8')
             req = urllib.request.Request(
                 f'https://api.github.com/gists/{gist_id}',
                 data=payload,
@@ -116,8 +107,8 @@ def main():
             )
             urllib.request.urlopen(req, timeout=20)
             print("GitHub Gist başarıyla güncellendi.")
-    except Exception as e:
-        print(f"GitHub Gist güncellenirken hata oluştu: {e}")
+        except Exception as e:
+            print(f"Gist güncelleme hatası: {e}")
 
 if __name__ == '__main__':
     main()

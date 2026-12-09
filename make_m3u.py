@@ -2,11 +2,15 @@ import urllib.request
 import urllib.parse
 import json
 import os
+from datetime import datetime
+from xml.sax.saxutils import escape
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 BASE_CATALOG = 'http://131.123.43.89/live/catalog/live/channels.json?region=TR&language=tr&sort=trending'
 BASE_RESOLVE = 'http://131.123.43.89/live/resolve?region=TR&language=tr&url='
 HEADERS = {'User-Agent': 'Mozilla/5.0'}
+GIST_ID = '9f92e178f8edb03579cbd4eda14cd2b3'
+EPG_RAW_URL = f'https://gist.githubusercontent.com/geayildirim-arch/{GIST_ID}/raw/epg.xml'
 
 def fetch_tr_channels(max_pages=40):
     cursor = None
@@ -48,6 +52,56 @@ def resolve_channel(ch):
         pass
     return None
 
+def format_xmltv_time(iso_str):
+    try:
+        dt = datetime.strptime(iso_str, '%Y-%m-%dT%H:%M:%SZ')
+        return dt.strftime('%Y%m%d%H%M%S +0000')
+    except Exception:
+        return ''
+
+def build_epg_xml(resolved):
+    lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<tv generator-info-name="Minis-EPG">']
+    seen_tvg_ids = set()
+    
+    # Kanal tanımları
+    for ch, _ in resolved:
+        tvg_id = ch.get('ids', {}).get('tvg') or ch.get('id', '')
+        if not tvg_id or tvg_id in seen_tvg_ids:
+            continue
+        seen_tvg_ids.add(tvg_id)
+        name = ch.get('name', 'Unknown').replace('\n', ' ').strip()
+        logo = ch.get('images', {}).get('logo', '')
+        if logo and logo.startswith('/'):
+            logo = 'http://131.123.43.89' + logo
+        lines.append(f'  <channel id="{escape(tvg_id)}">')
+        lines.append(f'    <display-name lang="tr">{escape(name)}</display-name>')
+        if logo:
+            lines.append(f'    <icon src="{escape(logo)}" />')
+        lines.append('  </channel>')
+
+    # Program tanımları
+    seen_progs = set()
+    for ch, _ in resolved:
+        tvg_id = ch.get('ids', {}).get('tvg') or ch.get('id', '')
+        if not tvg_id:
+            continue
+        for prog in ch.get('epg', []):
+            start = format_xmltv_time(prog.get('start', ''))
+            stop = format_xmltv_time(prog.get('end', ''))
+            title = (prog.get('title') or '').strip()
+            if not start or not stop or not title:
+                continue
+            key = (tvg_id, start, stop)
+            if key in seen_progs:
+                continue
+            seen_progs.add(key)
+            lines.append(f'  <programme start="{start}" stop="{stop}" channel="{escape(tvg_id)}">')
+            lines.append(f'    <title lang="tr">{escape(title)}</title>')
+            lines.append('  </programme>')
+
+    lines.append('</tv>')
+    return '\n'.join(lines)
+
 def main():
     print("Türkiye kanalları çekiliyor...")
     channels = fetch_tr_channels(max_pages=40)
@@ -64,17 +118,12 @@ def main():
     order = {ch['id']: i for i, ch in enumerate(channels)}
     resolved.sort(key=lambda x: order.get(x[0]['id'], 999999))
     
-    out_path = 'turkiye_kanallari.m3u'
-    with open(out_path, 'w', encoding='utf-8') as f:
-        epg_urls = [
-            "https://iptv-org.github.io/epg/guides/tr/digiturk.com.tr.xml",
-            "https://iptv-org.github.io/epg/guides/tr/tvplus.com.tr.xml",
-            "https://iptv-org.github.io/epg/guides/tr/tivibu.com.tr.xml"
-        ]
-        f.write(f'#EXTM3U refresh=1 x-tvg-url="{",".join(epg_urls)}"\n')
+    out_m3u = 'turkiye_kanallari.m3u'
+    with open(out_m3u, 'w', encoding='utf-8') as f:
+        f.write(f'#EXTM3U refresh=1 x-tvg-url="{EPG_RAW_URL}"\n')
         for ch, stream_url in resolved:
             name = ch.get('name', 'Unknown').replace('\n', ' ').strip()
-            tvg_id = ch.get('ids', {}).get('tvg', '')
+            tvg_id = ch.get('ids', {}).get('tvg') or ch.get('id', '')
             logo = ch.get('images', {}).get('logo', '')
             if logo and logo.startswith('/'):
                 logo = 'http://131.123.43.89' + logo
@@ -82,20 +131,28 @@ def main():
             f.write(f'#EXTINF:-1 tvg-id="{tvg_id}" tvg-name="{name}" tvg-logo="{logo}" group-title="{group}",{name}\n')
             f.write(f'{stream_url}\n')
             
-    print(f"Tamamlandı! {len(resolved)}/{len(channels)} kanal M3U dosyasına yazıldı.")
+    epg_content = build_epg_xml(resolved)
+    out_epg = 'epg.xml'
+    with open(out_epg, 'w', encoding='utf-8') as f:
+        f.write(epg_content)
 
-    # Token hem ortam değişkeninden hem de gizli dosyadan okunabilir
+    print(f"Tamamlandı! {len(resolved)}/{len(channels)} kanal M3U ve EPG dosyalarına yazıldı.")
+
     token = os.environ.get('GIST_TOKEN')
     if not token and os.path.exists('/var/minis/workspace/.gist_token'):
         with open('/var/minis/workspace/.gist_token') as f: token = f.read().strip()
 
-    gist_id = '9f92e178f8edb03579cbd4eda14cd2b3'
-    if token and gist_id:
+    if token and GIST_ID:
         try:
-            with open(out_path, 'r', encoding='utf-8') as f: content = f.read()
-            payload = json.dumps({'files': {'playlist.m3u': {'content': content}}}).encode('utf-8')
+            with open(out_m3u, 'r', encoding='utf-8') as f: m3u_content = f.read()
+            payload = json.dumps({
+                'files': {
+                    'playlist.m3u': {'content': m3u_content},
+                    'epg.xml': {'content': epg_content}
+                }
+            }).encode('utf-8')
             req = urllib.request.Request(
-                f'https://api.github.com/gists/{gist_id}',
+                f'https://api.github.com/gists/{GIST_ID}',
                 data=payload,
                 headers={
                     'Authorization': f'Bearer {token}',
@@ -106,7 +163,7 @@ def main():
                 method='PATCH'
             )
             urllib.request.urlopen(req, timeout=20)
-            print("GitHub Gist başarıyla güncellendi.")
+            print("GitHub Gist (playlist.m3u + epg.xml) başarıyla güncellendi.")
         except Exception as e:
             print(f"Gist güncelleme hatası: {e}")
 

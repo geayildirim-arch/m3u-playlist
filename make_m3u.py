@@ -6,11 +6,14 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from collections import defaultdict
 
-BASE_CATALOG = 'http://131.123.43.89/live/catalog/live/channels.json?region=TR&language=tr&sort=trending'
-BASE_RESOLVE = 'http://131.123.43.89/live/resolve?region=TR&language=tr&url='
+BASE_CATALOG_1 = 'http://131.123.43.89/live/catalog/live/channels.json?region=TR&language=tr&sort=trending'
+BASE_RESOLVE_1 = 'http://131.123.43.89/live/resolve?region=TR&language=tr&url='
+
+BASE_CATALOG_2 = 'https://vavoo.to/live/catalog/live/channels.json?region=TR&language=tr'
+BASE_RESOLVE_2 = 'https://vavoo.to/live/resolve?region=TR&language=tr&url='
+
 HEADERS = {'User-Agent': 'Mozilla/5.0'}
 
-# Asla kapanmaz, token istemeyen resmi CDN kalıcı yedekleri
 OFFICIAL_BACKUPS = {
     'TRT 1 FHD': 'https://trt.daioncdn.net/trt-1/master.m3u8?app=web&platform=trtizle',
     'TRT Spor HD': 'https://trt.daioncdn.net/trtspor/master.m3u8?app=web&platform=trtspor',
@@ -31,37 +34,40 @@ def get_group(name, tags):
     if any(x in name_lower for x in ['cartoon', 'nick', 'disney']): return 'TR: Çocuk'
     return 'TR: Diğer'
 
-def fetch_tr_channels(max_pages=40):
+def fetch_tr_channels(catalog_url):
     cursor = None
     tr_channels = []
     seen_ids = set()
     pages = 0
     while True:
-        url = BASE_CATALOG + (f'&cursor={urllib.parse.quote(str(cursor))}' if cursor else '')
-        req = urllib.request.Request(url, headers=HEADERS)
-        data = json.loads(urllib.request.urlopen(req, timeout=10).read().decode('utf-8'))
-        items = data.get('items', [])
-        for it in items:
-            cid = it.get('id')
-            if cid in seen_ids: continue
-            seen_ids.add(cid)
-            tags = [t.lower() for t in it.get('tags', [])]
-            if any(t in tags for t in ['turkey', 'türkiye', 'tr']):
-                tr_channels.append(it)
-        pages += 1
-        cursor = data.get('nextCursor')
-        if not cursor or not items or pages >= max_pages: break
+        url = catalog_url + (f'&cursor={urllib.parse.quote(str(cursor))}' if cursor else '')
+        try:
+            req = urllib.request.Request(url, headers=HEADERS)
+            data = json.loads(urllib.request.urlopen(req, timeout=10).read().decode('utf-8'))
+            items = data.get('items', [])
+            for it in items:
+                cid = it.get('id')
+                if cid in seen_ids: continue
+                seen_ids.add(cid)
+                tags = [t.lower() for t in it.get('tags', [])]
+                if any(t in tags for t in ['turkey', 'türkiye', 'tr']):
+                    tr_channels.append(it)
+            pages += 1
+            cursor = data.get('nextCursor')
+            if not cursor or not items or pages >= 30: break
+        except Exception:
+            break
     return tr_channels
 
-def resolve_channel(ch):
+def resolve_channel(ch, resolve_base, source_name):
     play_url = ch.get('url')
     if not play_url: return None
-    req_url = BASE_RESOLVE + urllib.parse.quote(play_url, safe='')
+    req_url = resolve_base + urllib.parse.quote(play_url, safe='')
     try:
         req = urllib.request.Request(req_url, headers=HEADERS)
         res = urllib.request.urlopen(req, timeout=8)
         data = json.loads(res.read().decode('utf-8'))
-        return (ch, data.get('url')) if data.get('url') else None
+        return (ch, data.get('url'), source_name) if data.get('url') else None
     except: return None
 
 def clean_channel_name(name):
@@ -71,31 +77,36 @@ def clean_channel_name(name):
     return cleaned.strip()
 
 def main():
-    print("Türkiye kanalları çekiliyor...")
-    channels = fetch_tr_channels(max_pages=40)
+    print("1. Kaynak (MediaHub - 131.123.43.89) çekiliyor...")
+    channels_1 = fetch_tr_channels(BASE_CATALOG_1)
+    
+    print("2. Kaynak (Vavoo.to) çekiliyor...")
+    channels_2 = fetch_tr_channels(BASE_CATALOG_2)
+    
     resolved = []
-    with ThreadPoolExecutor(max_workers=20) as ex:
-        futures = [ex.submit(resolve_channel, ch) for ch in channels]
-        for f in as_completed(futures):
+    with ThreadPoolExecutor(max_workers=25) as ex:
+        futures1 = [ex.submit(resolve_channel, ch, BASE_RESOLVE_1, "Kaynak-1 [MediaHub]") for ch in channels_1]
+        futures2 = [ex.submit(resolve_channel, ch, BASE_RESOLVE_2, "Kaynak-2 [Vavoo.to]") for ch in channels_2]
+        
+        for f in as_completed(futures1 + futures2):
             res = f.result()
             if res: resolved.append(res)
     
     grouped_channels = defaultdict(list)
-    for ch, stream_url in resolved:
+    for ch, stream_url, source_label in resolved:
         base_name = clean_channel_name(ch.get('name', 'Unknown'))
-        grouped_channels[base_name].append((ch, stream_url))
+        grouped_channels[base_name].append((ch, stream_url, source_label))
 
-    # Resmi kalıcı yedekleri ilgili gruplara en üste veya yedek olarak ekleyelim
+    # Resmi kalıcı yedekleri de ekleyelim
     for official_name, official_url in OFFICIAL_BACKUPS.items():
         base_name = clean_channel_name(official_name)
-        # Sahte bir channel objesi oluşturup en başa ekleyelim (Kalıcı Resmi Yedek)
         dummy_ch = {
             'name': official_name,
             'ids': {'tvg': official_name.replace(' ', '').replace('HD', '').replace('FHD', '') + '.tr'},
             'images': {'logo': ''},
             'tags': ['Turkey', 'Official']
         }
-        grouped_channels[base_name].insert(0, (dummy_ch, official_url))
+        grouped_channels[base_name].insert(0, (dummy_ch, official_url, "Kaynak-0 [Resmi CDN]"))
 
     out_path = 'turkiye_kanallari.m3u'
     timestamp = int(time.time())
@@ -106,16 +117,14 @@ def main():
             "https://iptv-org.github.io/epg/guides/tr/tivibu.com.tr.xml"
         ]
         f.write(f'#EXTM3U refresh=1 cache=0 x-tvg-url="{",".join(epg_urls)}"\n')
-        f.write(f'# --- Resmi CDN Destekli Güncelleme: {timestamp} ---\n')
+        f.write(f'# --- Cok Kaynakli Etiketli Guncelleme: {timestamp} ---\n')
         
         for base_name, items in grouped_channels.items():
-            for idx, (ch, stream_url) in enumerate(items):
+            for idx, (ch, stream_url, source_label) in enumerate(items):
                 orig_name = ch.get('name', base_name).replace('\n', ' ').strip()
-                # Eğer resmi CDN ise özel isim verelim
-                if 'Official' in ch.get('tags', []):
-                    display_name = f"⭐ {base_name} (Resmi Kalıcı Kaynak)"
-                else:
-                    display_name = orig_name if idx == 0 else f"{base_name} (Yedek {idx})"
+                
+                # Hangi kaynaktan geldiğini açıkça etikete yazıyoruz
+                display_name = f"{orig_name} ({source_label})"
                 
                 tvg_id = ch.get('ids', {}).get('tvg', '')
                 logo = ch.get('images', {}).get('logo', '')
@@ -123,13 +132,13 @@ def main():
                 
                 group = get_group(base_name, ch.get('tags', []))
                 
-                # Resmi CDN'ler zaten kalıcı olduğu için zaman damgası istemez ama diğerlerine ekleyebiliriz
                 final_url = stream_url if 'daioncdn.net' in stream_url or 'ercdn.net' in stream_url else (f"{stream_url}&_t={timestamp}" if '?' in stream_url else f"{stream_url}?_t={timestamp}")
                 
                 f.write(f'#EXTINF:-1 tvg-id="{tvg_id}" tvg-name="{base_name}" tvg-logo="{logo}" group-title="{group}",{display_name}\n')
                 f.write(f'{final_url}\n')
             
-    print(f"Tamamlandı! Resmi CDN destekli {len(grouped_channels)} kanal grubu yazıldı.")
+    print(f"Tamamlandı! Cok kaynakli {len(grouped_channels)} kanal grubu M3U dosyasına yazıldı.")
+
 
     token = os.environ.get('GIST_TOKEN')
     gist_id = '9f92e178f8edb03579cbd4eda14cd2b3'

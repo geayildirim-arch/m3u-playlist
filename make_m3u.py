@@ -10,6 +10,18 @@ BASE_CATALOG = 'http://131.123.43.89/live/catalog/live/channels.json?region=TR&l
 BASE_RESOLVE = 'http://131.123.43.89/live/resolve?region=TR&language=tr&url='
 HEADERS = {'User-Agent': 'Mozilla/5.0'}
 
+# Asla kapanmaz, token istemeyen resmi CDN kalıcı yedekleri
+OFFICIAL_BACKUPS = {
+    'TRT 1 FHD': 'https://trt.daioncdn.net/trt-1/master.m3u8?app=web&platform=trtizle',
+    'TRT Spor HD': 'https://trt.daioncdn.net/trtspor/master.m3u8?app=web&platform=trtspor',
+    'TRT Spor Yıldız HD': 'https://trt.daioncdn.net/trtspor-yildiz/master.m3u8?app=web&platform=trtspor',
+    'A Spor HD': 'https://rnttwmjcin.turknet.ercdn.net/lcpmvefbyo/aspor/aspor.m3u8',
+    'HT Spor HD': 'https://ciner.daioncdn.net/ht-spor/ht-spor.m3u8?app=web',
+    'ATV HD': 'https://rnttwmjcin.turknet.ercdn.net/lcpmvefbyo/atv/atv.m3u8',
+    'A Haber HD': 'https://rnttwmjcin.turknet.ercdn.net/lcpmvefbyo/ahaber/ahaber.m3u8',
+    'Bloomberg HT HD': 'https://ciner.daioncdn.net/bloomberght/bloomberght.m3u8?app=web'
+}
+
 def get_group(name, tags):
     name_lower = name.lower()
     if any(x in name_lower for x in ['bein', 'spor', 'smart', 'dazn']): return 'TR: Spor'
@@ -73,34 +85,51 @@ def main():
         base_name = clean_channel_name(ch.get('name', 'Unknown'))
         grouped_channels[base_name].append((ch, stream_url))
 
+    # Resmi kalıcı yedekleri ilgili gruplara en üste veya yedek olarak ekleyelim
+    for official_name, official_url in OFFICIAL_BACKUPS.items():
+        base_name = clean_channel_name(official_name)
+        # Sahte bir channel objesi oluşturup en başa ekleyelim (Kalıcı Resmi Yedek)
+        dummy_ch = {
+            'name': official_name,
+            'ids': {'tvg': official_name.replace(' ', '').replace('HD', '').replace('FHD', '') + '.tr'},
+            'images': {'logo': ''},
+            'tags': ['Turkey', 'Official']
+        }
+        grouped_channels[base_name].insert(0, (dummy_ch, official_url))
+
     out_path = 'turkiye_kanallari.m3u'
+    timestamp = int(time.time())
     with open(out_path, 'w', encoding='utf-8') as f:
         epg_urls = [
             "https://iptv-org.github.io/epg/guides/tr/digiturk.com.tr.xml",
             "https://iptv-org.github.io/epg/guides/tr/tvplus.com.tr.xml",
             "https://iptv-org.github.io/epg/guides/tr/tivibu.com.tr.xml"
         ]
-        # refresh=1 ve önbellek temizleme damgası ekliyoruz
-        timestamp = int(time.time())
         f.write(f'#EXTM3U refresh=1 cache=0 x-tvg-url="{",".join(epg_urls)}"\n')
-        f.write(f'# --- Güncellenme Zamanı: {timestamp} ---\n')
+        f.write(f'# --- Resmi CDN Destekli Güncelleme: {timestamp} ---\n')
         
         for base_name, items in grouped_channels.items():
             for idx, (ch, stream_url) in enumerate(items):
                 orig_name = ch.get('name', base_name).replace('\n', ' ').strip()
-                display_name = orig_name if idx == 0 else f"{base_name} (Yedek {idx})"
+                # Eğer resmi CDN ise özel isim verelim
+                if 'Official' in ch.get('tags', []):
+                    display_name = f"⭐ {base_name} (Resmi Kalıcı Kaynak)"
+                else:
+                    display_name = orig_name if idx == 0 else f"{base_name} (Yedek {idx})"
+                
                 tvg_id = ch.get('ids', {}).get('tvg', '')
                 logo = ch.get('images', {}).get('logo', '')
                 if logo and logo.startswith('/'): logo = 'http://131.123.43.89' + logo
                 
                 group = get_group(base_name, ch.get('tags', []))
-                # Her linkin sonuna önbelleği bypass eden zaman damgası ekliyoruz
-                final_url = f"{stream_url}&_t={timestamp}" if '?' in stream_url else f"{stream_url}?_t={timestamp}"
+                
+                # Resmi CDN'ler zaten kalıcı olduğu için zaman damgası istemez ama diğerlerine ekleyebiliriz
+                final_url = stream_url if 'daioncdn.net' in stream_url or 'ercdn.net' in stream_url else (f"{stream_url}&_t={timestamp}" if '?' in stream_url else f"{stream_url}?_t={timestamp}")
                 
                 f.write(f'#EXTINF:-1 tvg-id="{tvg_id}" tvg-name="{base_name}" tvg-logo="{logo}" group-title="{group}",{display_name}\n')
                 f.write(f'{final_url}\n')
             
-    print(f"Tamamlandı! {len(resolved)} yayın önbelleksiz olarak yazıldı.")
+    print(f"Tamamlandı! Resmi CDN destekli {len(grouped_channels)} kanal grubu yazıldı.")
 
     token = os.environ.get('GIST_TOKEN')
     gist_id = '9f92e178f8edb03579cbd4eda14cd2b3'
@@ -115,7 +144,7 @@ def main():
                 method='PATCH'
             )
             urllib.request.urlopen(req, timeout=20)
-            print("GitHub Gist önbelleksiz sürümle güncellendi.")
+            print("GitHub Gist resmi CDN yedekleriyle güncellendi.")
         except Exception as e: print(f"Gist güncelleme hatası: {e}")
 
 if __name__ == '__main__': main()

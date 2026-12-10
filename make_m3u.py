@@ -76,6 +76,50 @@ def clean_channel_name(name):
     cleaned = re.sub(r'\s*(HQ|FHD|UHD|HD|4K|BACKUP|50 FPS|FEED)\s*', '', cleaned, flags=re.IGNORECASE)
     return cleaned.strip()
 
+def get_clean_logo(base_name, current_logo):
+    # IPTV-org resmi yüksek çözünürlüklü logo deposu
+    base_lower = base_name.lower()
+    if 'bein sports 1' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/beINSports1Turkey.png'
+    if 'bein sports 2' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/beINSports2Turkey.png'
+    if 'bein sports 3' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/beINSports3Turkey.png'
+    if 'bein sports 4' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/beINSports4Turkey.png'
+    if 'bein sports max 1' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/beINSportsMAX1Turkey.png'
+    if 'bein sports max 2' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/beINSportsMAX2Turkey.png'
+    if 's sport 1' in base_lower or 'ssport 1' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/SSportTurkey.png'
+    if 's sport 2' in base_lower or 'ssport 2' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/SSport2Turkey.png'
+    if 'spor smart' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/SporSmartTurkey.png'
+    if 'tivibu spor' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/TivibuSpor.png'
+    if 'a spor' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/ASpor.png'
+    if 'trt spor yıldız' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/TRTSporYildiz.png'
+    if 'trt spor' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/TRTSpor.png'
+    if 'ht spor' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/HTSpor.png'
+    if 'trt 1' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/TRT1.png'
+    if 'atv' in base_lower and 'a2' not in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/ATVTurkey.png'
+    if 'kanal d' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/KanalD.png'
+    if 'show tv' in base_lower or 'show' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/ShowTV.png'
+    if 'star tv' in base_lower or 'star' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/StarTVTurkey.png'
+    if 'tv8.5' in base_lower or 'tv8,5' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/TV85.png'
+    if 'tv8' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/TV8Turkey.png'
+    if 'fox' in base_lower or 'now' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/NOWTurkey.png'
+    if 'ntv' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/NTVTurkey.png'
+    if 'a haber' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/AHaber.png'
+    if 'habertürk' in base_lower or 'haberturk' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/HaberturkTV.png'
+    if 'cnn türk' in base_lower or 'cnn turk' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/CNNTurk.png'
+    if 'haber global' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/HaberGlobal.png'
+    if 'szc' in base_lower or 'sözcü' in base_lower or 'sozcu' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/SozcuTV.png'
+    if 'halk tv' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/HalkTV.png'
+    if 'tele1' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/Tele1.png'
+    if 'nat geo' in base_lower or 'national geographic' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/NationalGeographicTurkey.png'
+    if 'discovery' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/DiscoveryChannelTurkey.png'
+    if 'trt çocuk' in base_lower or 'trt cocuk' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/TRTCocuk.png'
+    if 'cartoon network' in base_lower: return 'https://raw.githubusercontent.com/iptv-org/iptv/master/logos/CartoonNetworkTurkey.png'
+
+    # Eğer yukarıdaki havuzda yoksa mevcut logoyu temizleyip HTTPS yapalım
+    if current_logo:
+        if current_logo.startswith('/'): return 'http://131.123.43.89' + current_logo
+        return current_logo
+    return ''
+
 def main():
     print("1. Kaynak (MediaHub - 131.123.43.89) çekiliyor...")
     channels_1 = fetch_tr_channels(BASE_CATALOG_1)
@@ -127,8 +171,8 @@ def main():
                 display_name = f"{orig_name} ({source_label})"
                 
                 tvg_id = ch.get('ids', {}).get('tvg', '')
-                logo = ch.get('images', {}).get('logo', '')
-                if logo and logo.startswith('/'): logo = 'http://131.123.43.89' + logo
+                raw_logo = ch.get('images', {}).get('logo', '')
+                logo = get_clean_logo(base_name, raw_logo)
                 
                 group = get_group(base_name, ch.get('tags', []))
                 

@@ -2,6 +2,7 @@ import urllib.request
 import urllib.parse
 import json
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from collections import defaultdict
 
@@ -52,10 +53,9 @@ def resolve_channel(ch):
     except: return None
 
 def clean_channel_name(name):
-    # Temiz kanal adı oluştur (Örn: "BEIN SPORTS 1 HQ (1)" -> "BEIN SPORTS 1")
     import re
     cleaned = re.sub(r'\s*\(\d+\)\s*', '', name)
-    cleaned = re.sub(r'\s*(HQ|FHD|UHD|HD|4K|BACKUP|50 FPS|FEED)\s*', '', cleaned, flags=i) if 'i' in locals() else re.sub(r'\s*(HQ|FHD|UHD|HD|4K|BACKUP|50 FPS|FEED)\s*', '', cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r'\s*(HQ|FHD|UHD|HD|4K|BACKUP|50 FPS|FEED)\s*', '', cleaned, flags=re.IGNORECASE)
     return cleaned.strip()
 
 def main():
@@ -68,7 +68,6 @@ def main():
             res = f.result()
             if res: resolved.append(res)
     
-    # Kanalları isimlerine göre grupla (Yedekli sistem)
     grouped_channels = defaultdict(list)
     for ch, stream_url in resolved:
         base_name = clean_channel_name(ch.get('name', 'Unknown'))
@@ -81,7 +80,10 @@ def main():
             "https://iptv-org.github.io/epg/guides/tr/tvplus.com.tr.xml",
             "https://iptv-org.github.io/epg/guides/tr/tivibu.com.tr.xml"
         ]
-        f.write(f'#EXTM3U refresh=1 x-tvg-url="{",".join(epg_urls)}"\n')
+        # refresh=1 ve önbellek temizleme damgası ekliyoruz
+        timestamp = int(time.time())
+        f.write(f'#EXTM3U refresh=1 cache=0 x-tvg-url="{",".join(epg_urls)}"\n')
+        f.write(f'# --- Güncellenme Zamanı: {timestamp} ---\n')
         
         for base_name, items in grouped_channels.items():
             for idx, (ch, stream_url) in enumerate(items):
@@ -92,10 +94,13 @@ def main():
                 if logo and logo.startswith('/'): logo = 'http://131.123.43.89' + logo
                 
                 group = get_group(base_name, ch.get('tags', []))
+                # Her linkin sonuna önbelleği bypass eden zaman damgası ekliyoruz
+                final_url = f"{stream_url}&_t={timestamp}" if '?' in stream_url else f"{stream_url}?_t={timestamp}"
+                
                 f.write(f'#EXTINF:-1 tvg-id="{tvg_id}" tvg-name="{base_name}" tvg-logo="{logo}" group-title="{group}",{display_name}\n')
-                f.write(f'{stream_url}\n')
+                f.write(f'{final_url}\n')
             
-    print(f"Tamamlandı! {len(resolved)} yayın {len(grouped_channels)} kanal grubu altında yazıldı.")
+    print(f"Tamamlandı! {len(resolved)} yayın önbelleksiz olarak yazıldı.")
 
     token = os.environ.get('GIST_TOKEN')
     gist_id = '9f92e178f8edb03579cbd4eda14cd2b3'
@@ -110,7 +115,7 @@ def main():
                 method='PATCH'
             )
             urllib.request.urlopen(req, timeout=20)
-            print("GitHub Gist başarıyla güncellendi.")
+            print("GitHub Gist önbelleksiz sürümle güncellendi.")
         except Exception as e: print(f"Gist güncelleme hatası: {e}")
 
 if __name__ == '__main__': main()

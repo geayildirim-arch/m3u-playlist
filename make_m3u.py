@@ -3,6 +3,7 @@ import urllib.parse
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from collections import defaultdict
 
 BASE_CATALOG = 'http://131.123.43.89/live/catalog/live/channels.json?region=TR&language=tr&sort=trending'
 BASE_RESOLVE = 'http://131.123.43.89/live/resolve?region=TR&language=tr&url='
@@ -50,6 +51,13 @@ def resolve_channel(ch):
         return (ch, data.get('url')) if data.get('url') else None
     except: return None
 
+def clean_channel_name(name):
+    # Temiz kanal adı oluştur (Örn: "BEIN SPORTS 1 HQ (1)" -> "BEIN SPORTS 1")
+    import re
+    cleaned = re.sub(r'\s*\(\d+\)\s*', '', name)
+    cleaned = re.sub(r'\s*(HQ|FHD|UHD|HD|4K|BACKUP|50 FPS|FEED)\s*', '', cleaned, flags=i) if 'i' in locals() else re.sub(r'\s*(HQ|FHD|UHD|HD|4K|BACKUP|50 FPS|FEED)\s*', '', cleaned, flags=re.IGNORECASE)
+    return cleaned.strip()
+
 def main():
     print("Türkiye kanalları çekiliyor...")
     channels = fetch_tr_channels(max_pages=40)
@@ -60,9 +68,12 @@ def main():
             res = f.result()
             if res: resolved.append(res)
     
-    order = {ch['id']: i for i, ch in enumerate(channels)}
-    resolved.sort(key=lambda x: order.get(x[0]['id'], 999999))
-    
+    # Kanalları isimlerine göre grupla (Yedekli sistem)
+    grouped_channels = defaultdict(list)
+    for ch, stream_url in resolved:
+        base_name = clean_channel_name(ch.get('name', 'Unknown'))
+        grouped_channels[base_name].append((ch, stream_url))
+
     out_path = 'turkiye_kanallari.m3u'
     with open(out_path, 'w', encoding='utf-8') as f:
         epg_urls = [
@@ -71,17 +82,20 @@ def main():
             "https://iptv-org.github.io/epg/guides/tr/tivibu.com.tr.xml"
         ]
         f.write(f'#EXTM3U refresh=1 x-tvg-url="{",".join(epg_urls)}"\n')
-        for ch, stream_url in resolved:
-            name = ch.get('name', 'Unknown').replace('\n', ' ').strip()
-            tvg_id = ch.get('ids', {}).get('tvg', '')
-            logo = ch.get('images', {}).get('logo', '')
-            if logo and logo.startswith('/'): logo = 'http://131.123.43.89' + logo
+        
+        for base_name, items in grouped_channels.items():
+            for idx, (ch, stream_url) in enumerate(items):
+                orig_name = ch.get('name', base_name).replace('\n', ' ').strip()
+                display_name = orig_name if idx == 0 else f"{base_name} (Yedek {idx})"
+                tvg_id = ch.get('ids', {}).get('tvg', '')
+                logo = ch.get('images', {}).get('logo', '')
+                if logo and logo.startswith('/'): logo = 'http://131.123.43.89' + logo
+                
+                group = get_group(base_name, ch.get('tags', []))
+                f.write(f'#EXTINF:-1 tvg-id="{tvg_id}" tvg-name="{base_name}" tvg-logo="{logo}" group-title="{group}",{display_name}\n')
+                f.write(f'{stream_url}\n')
             
-            group = get_group(name, ch.get('tags', []))
-            f.write(f'#EXTINF:-1 tvg-id="{tvg_id}" tvg-name="{name}" tvg-logo="{logo}" group-title="{group}",{name}\n')
-            f.write(f'{stream_url}\n')
-            
-    print(f"Tamamlandı! {len(resolved)} kanal yazıldı.")
+    print(f"Tamamlandı! {len(resolved)} yayın {len(grouped_channels)} kanal grubu altında yazıldı.")
 
     token = os.environ.get('GIST_TOKEN')
     gist_id = '9f92e178f8edb03579cbd4eda14cd2b3'

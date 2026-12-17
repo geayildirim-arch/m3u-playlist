@@ -1,44 +1,49 @@
 import urllib.request, urllib.parse, json, os, time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-BASE_CATALOG = 'https://vavoo.to/live/catalog/live/channels.json?region=TR&language=tr'
-BASE_RESOLVE = 'https://vavoo.to/live/resolve?region=TR&language=tr&url='
 HEADERS = {'User-Agent': 'Mozilla/5.0'}
 
-def resolve_channel(ch):
-    play_url = ch.get('url')
-    if not play_url: return None
+def resolve_url(url, base_resolve):
     try:
-        req = urllib.request.Request(BASE_RESOLVE + urllib.parse.quote(play_url, safe=''), headers=HEADERS)
+        req = urllib.request.Request(base_resolve + urllib.parse.quote(url, safe=''), headers=HEADERS)
         with urllib.request.urlopen(req, timeout=10) as res:
             data = json.loads(res.read().decode('utf-8'))
             if data.get('url'):
-                return (ch, data.get('url').replace("/hls/", "/hls/index.m3u8?t=" + str(int(time.time())) + "&"))
+                return data.get('url').replace("/hls/", "/hls/index.m3u8?t=" + str(int(time.time())) + "&")
     except: return None
     return None
 
+def get_group(name):
+    n = name.lower()
+    if any(x in n for x in ['bein', 'spor', 'smart', 's sport', 'dazn']): return 'TR: Spor'
+    if any(x in n for x in ['haber', 'ntv', 'trt haber', 'cnn', 'habertürk']): return 'TR: Haber'
+    if any(x in n for x in ['trt 1', 'kanal d', 'atv', 'show', 'star', 'tv8', 'now']): return 'TR: Ulusal'
+    if any(x in n for x in ['nat geo', 'discovery', 'history']): return 'TR: Belgesel'
+    return 'TR: Diğer'
+
 def main():
-    try:
-        with urllib.request.urlopen(urllib.request.Request(BASE_CATALOG, headers=HEADERS), timeout=15) as res:
-            channels = json.loads(res.read().decode('utf-8')).get('items', [])
-    except: return
+    sources = [
+        ('https://vavoo.to/live/catalog/live/channels.json?region=TR&language=tr', 'https://vavoo.to/live/resolve?region=TR&language=tr&url='),
+        ('http://131.123.43.89/live/catalog/live/channels.json?region=TR&language=tr', 'http://131.123.43.89/live/resolve?region=TR&language=tr&url=')
+    ]
     
-    resolved = []
-    with ThreadPoolExecutor(max_workers=20) as ex:
-        futures = [ex.submit(resolve_channel, ch) for ch in channels if 'turkey' in [t.lower() for t in ch.get('tags', [])]]
-        for f in as_completed(futures):
-            res = f.result()
-            if res: resolved.append(res)
-    
-    content = '#EXTM3U refresh=1 cache=0\n'
-    for ch, stream_url in resolved:
-        content += f'#EXTINF:-1 tvg-logo="{ch.get("images", {}).get("logo", "")}",{ch.get("name", "Unknown")}\n{stream_url}\n'
-    
+    final_content = '#EXTM3U refresh=1 cache=0\n'
+    for cat_url, res_url in sources:
+        try:
+            with urllib.request.urlopen(urllib.request.Request(cat_url, headers=HEADERS), timeout=15) as res:
+                items = json.loads(res.read().decode('utf-8')).get('items', [])
+                for ch in items:
+                    if 'turkey' in [t.lower() for t in ch.get('tags', [])]:
+                        stream = resolve_url(ch.get('url'), res_url)
+                        if stream:
+                            group = get_group(ch.get('name', ''))
+                            final_content += f'#EXTINF:-1 group-title="{group}" tvg-logo="{ch.get("images", {}).get("logo", "")}",{ch.get("name", "Unknown")}\n{stream}\n'
+        except: continue
+
     token = os.environ.get('GIST_TOKEN')
-    gist_id = '828a483b08a0fb434710fb36e122368f'
     if token:
-        payload = json.dumps({'files': {'playlist.m3u': {'content': content}}}).encode('utf-8')
-        req = urllib.request.Request(f'https://api.github.com/gists/{gist_id}', data=payload, headers={'Authorization': f'Bearer {token}', 'Content-Type': 'application/json', 'User-Agent': 'Minis'}, method='PATCH')
-        urllib.request.urlopen(req).read()
+        payload = json.dumps({'files': {'playlist.m3u': {'content': final_content}}}).encode('utf-8')
+        req = urllib.request.Request('https://api.github.com/gists/828a483b08a0fb434710fb36e122368f', data=payload, headers={'Authorization': f'Bearer {token}', 'Content-Type': 'application/json', 'User-Agent': 'Minis'}, method='PATCH')
+        urllib.request.urlopen(req)
 
 if __name__ == '__main__': main()

@@ -1,0 +1,25 @@
+name: IPTV Auto Updater
+
+on:
+  schedule:
+    - cron: '*/30 * * * *' # Her 30 dakikada bir otomatik çalışır
+  workflow_dispatch: # İstediğin zaman elle tetikleme butonu
+
+jobs:
+  update-playlist:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v3
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.9'
+
+      - name: Run IPTV Builder
+        env:
+          GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
+          GIST_ID: "828a483b08a0fb434710fb36e122368f"
+        run: |
+          python mediahub_builder.py

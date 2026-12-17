@@ -1,0 +1,13 @@
+name: IPTV Updater
+on:
+  schedule:
+    - cron: '0 * * * *'
+  workflow_dispatch:
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - run: python make_m3u.py
+        env:
+          GIST_TOKEN: ${{ secrets.GIST_TOKEN }}

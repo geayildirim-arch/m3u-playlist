@@ -26,8 +26,10 @@ def get_group(name):
 def fetch_all(cat_url, res_url):
     items = []
     cursor = None
+    # Bölge filtresini kaldırdık, tüm arşivi çekiyoruz
+    url_base = cat_url.split('?')[0] + '?' 
     while True:
-        url = cat_url + (f'&cursor={urllib.parse.quote(str(cursor))}' if cursor else '')
+        url = url_base + (f'cursor={urllib.parse.quote(str(cursor))}' if cursor else '')
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=HEADERS), timeout=15) as res:
                 data = json.loads(res.read().decode('utf-8'))
@@ -35,21 +37,21 @@ def fetch_all(cat_url, res_url):
                 if not batch: break
                 items.extend(batch)
                 cursor = data.get('nextCursor')
-                if not cursor or len(items) > 2500: break # Limit artırıldı
+                if not cursor or len(items) > 3000: break
         except: break
-    return [(i, res_url) for i in items if 'turkey' in [t.lower() for t in i.get('tags', [])]]
+    return [(i, res_url) for i in items]
 
 def main():
     final_content = '#EXTM3U refresh=1 cache=0\n'
     sources = [
-        ('https://vavoo.to/live/catalog/live/channels.json?region=TR&language=tr', 'https://vavoo.to/live/resolve?region=TR&language=tr&url='),
-        ('http://131.123.43.89/live/catalog/live/channels.json?region=TR&language=tr', 'http://131.123.43.89/live/resolve?region=TR&language=tr&url=')
+        ('https://vavoo.to/live/catalog/live/channels.json', 'https://vavoo.to/live/resolve?url='),
+        ('http://131.123.43.89/live/catalog/live/channels.json', 'http://131.123.43.89/live/resolve?url=')
     ]
     
     tasks = []
     for cat, res in sources: tasks.extend(fetch_all(cat, res))
         
-    with ThreadPoolExecutor(max_workers=50) as ex: # Hızlandırıldı
+    with ThreadPoolExecutor(max_workers=50) as ex:
         futures = {ex.submit(resolve_url, t[0].get('url'), t[1]): t[0] for t in tasks}
         for f in as_completed(futures):
             stream = f.result()

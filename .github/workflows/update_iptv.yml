@@ -22,4 +22,4 @@ jobs:
           GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
           GIST_ID: "828a483b08a0fb434710fb36e122368f"
         run: |
-          python mediahub_builder.py
+          python make_m3u.py

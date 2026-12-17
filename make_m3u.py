@@ -19,8 +19,8 @@ def resolve_channel(ch):
         with urllib.request.urlopen(req, timeout=10) as res:
             data = json.loads(res.read().decode('utf-8'))
             if data.get('url'):
-                # Zaman damgasını linke gömerek Vavoo'nun 410 hatasını aşan dinamik link
-                return (ch, data.get('url') + ("&" if "?" in data.get('url') else "?") + f"_t={int(time.time())}")
+                # Vavoo'nun beklediği doğru format: /hls/index.m3u8?t=...
+                return (ch, data.get('url').replace("/hls/", "/hls/index.m3u8?t=" + str(int(time.time())) + "&"))
     except: return None
     return None
 

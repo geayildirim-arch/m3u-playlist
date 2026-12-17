@@ -1,17 +1,16 @@
 import urllib.request, urllib.parse, json, os, time
 
 HEADERS = {'User-Agent': 'Mozilla/5.0'}
+BASE_URL = 'http://131.123.43.89/live/catalog/live/channels.json'
 
 def fetch_all():
     all_items = []
     cursor = None
     while True:
-        url = 'http://131.123.43.89/live/catalog/live/channels.json'
-        if cursor:
-            url += f'?cursor={urllib.parse.quote(cursor)}'
-        
+        # Cursor varsa ekle, yoksa başlangıç
+        url = BASE_URL + (f'?cursor={urllib.parse.quote(cursor)}' if cursor else '')
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=HEADERS), timeout=20) as res:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=HEADERS), timeout=30) as res:
                 data = json.loads(res.read().decode('utf-8'))
                 batch = data.get('items', [])
                 if not batch: break
@@ -23,22 +22,22 @@ def fetch_all():
 
 def main():
     final_content = '#EXTM3U refresh=1 cache=0\n'
+    
+    # 1. Tüm kanalları çek
     items = fetch_all()
     
-    # Türkçe filtreleme anahtar kelimeleri
-    keywords = ['tr', 'türk', 'turkey', 'turkish', 'turkiye', 'türkiye']
-    
+    # 2. Hiçbir filtreleme yapmadan hepsini ekle
     for ch in items:
-        name = ch.get('name', '')
-        tags = [t.lower() for t in ch.get('tags', [])]
+        name = ch.get('name', 'Unknown')
+        stream = ch.get('url', '')
+        # Linkleri tazelemek için zaman damgası ekle
+        stream += ("&" if "?" in stream else "?") + f"_t={int(time.time())}"
         
-        # Filtre: İsimde veya etiketlerde Türkçe bir kelime varsa ekle
-        if any(k in name.lower() or k in tags for k in keywords):
-            stream = ch.get('url', '')
-            # Zaman damgası ekle
-            stream += ("&" if "?" in stream else "?") + f"_t={int(time.time())}"
-            final_content += f'#EXTINF:-1 group-title="TR: Genel",tvg-logo="{ch.get("images", {}).get("logo", "")}",{name}\n{stream}\n'
-
+        # Logo ve isim
+        logo = ch.get('images', {}).get('logo', '')
+        final_content += f'#EXTINF:-1 tvg-logo="{logo}",{name}\n{stream}\n'
+    
+    # 3. Gist'e gönder
     token = os.environ.get('GIST_TOKEN')
     if token:
         payload = json.dumps({'files': {'playlist.m3u': {'content': final_content}}}).encode('utf-8')

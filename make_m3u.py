@@ -35,13 +35,12 @@ def fetch_all(cat_url, res_url):
                 if not batch: break
                 items.extend(batch)
                 cursor = data.get('nextCursor')
-                if not cursor or len(items) > 1500: break
+                if not cursor or len(items) > 2500: break # Limit artırıldı
         except: break
     return [(i, res_url) for i in items if 'turkey' in [t.lower() for t in i.get('tags', [])]]
 
 def main():
     final_content = '#EXTM3U refresh=1 cache=0\n'
-    seen = set()
     sources = [
         ('https://vavoo.to/live/catalog/live/channels.json?region=TR&language=tr', 'https://vavoo.to/live/resolve?region=TR&language=tr&url='),
         ('http://131.123.43.89/live/catalog/live/channels.json?region=TR&language=tr', 'http://131.123.43.89/live/resolve?region=TR&language=tr&url=')
@@ -50,14 +49,13 @@ def main():
     tasks = []
     for cat, res in sources: tasks.extend(fetch_all(cat, res))
         
-    with ThreadPoolExecutor(max_workers=30) as ex:
+    with ThreadPoolExecutor(max_workers=50) as ex: # Hızlandırıldı
         futures = {ex.submit(resolve_url, t[0].get('url'), t[1]): t[0] for t in tasks}
         for f in as_completed(futures):
             stream = f.result()
             ch = futures[f]
-            name = ch.get('name', 'Unknown')
-            if stream and name not in seen:
-                seen.add(name)
+            if stream:
+                name = ch.get('name', 'Unknown')
                 group = get_group(name)
                 final_content += f'#EXTINF:-1 group-title="{group}" tvg-logo="{ch.get("images", {}).get("logo", "")}",{name}\n{stream}\n'
 

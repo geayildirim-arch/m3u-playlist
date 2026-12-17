@@ -1,13 +1,7 @@
 import urllib.request, urllib.parse, json, os, time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-HEADERS = {'User-Agent': 'Mozilla/5.0'}
-
-# İki kaynağı da zorla çekecek hale getirdik
-SOURCES = [
-    ('https://vavoo.to/live/catalog/live/channels.json?region=TR&language=tr', 'https://vavoo.to/live/resolve?region=TR&language=tr&url='),
-    ('http://131.123.43.89/live/catalog/live/channels.json?region=TR&language=tr', 'http://131.123.43.89/live/resolve?region=TR&language=tr&url=')
-]
+HEADERS = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'}
 
 def resolve_url(url, base_resolve):
     try:
@@ -19,24 +13,47 @@ def resolve_url(url, base_resolve):
     except: return None
     return None
 
+def fetch_all_channels(cat_url, res_url):
+    all_channels = []
+    cursor = None
+    while True:
+        url = cat_url + (f'&cursor={urllib.parse.quote(str(cursor))}' if cursor else '')
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=HEADERS), timeout=15) as res:
+                data = json.loads(res.read().decode('utf-8'))
+                items = data.get('items', [])
+                if not items: break
+                for ch in items:
+                    if 'turkey' in [t.lower() for t in ch.get('tags', [])]:
+                        all_channels.append((ch, res_url))
+                cursor = data.get('nextCursor')
+                if not cursor: break
+        except: break
+    return all_channels
+
 def main():
     final_content = '#EXTM3U refresh=1 cache=0\n'
-    seen_names = set() # Kanal tekrarını önlemek için
-
-    for cat_url, res_url in SOURCES:
-        try:
-            with urllib.request.urlopen(urllib.request.Request(cat_url, headers=HEADERS), timeout=15) as res:
-                items = json.loads(res.read().decode('utf-8')).get('items', [])
-                for ch in items:
-                    name = ch.get('name', 'Unknown')
-                    if name in seen_names: continue
-                    
-                    if 'turkey' in [t.lower() for t in ch.get('tags', [])]:
-                        stream = resolve_url(ch.get('url'), res_url)
-                        if stream:
-                            seen_names.add(name)
-                            final_content += f'#EXTINF:-1 tvg-logo="{ch.get("images", {}).get("logo", "")}",{name}\n{stream}\n'
-        except: continue
+    seen_names = set()
+    
+    # Kaynaklar
+    sources = [
+        ('https://vavoo.to/live/catalog/live/channels.json?region=TR&language=tr', 'https://vavoo.to/live/resolve?region=TR&language=tr&url='),
+        ('http://131.123.43.89/live/catalog/live/channels.json?region=TR&language=tr', 'http://131.123.43.89/live/resolve?region=TR&language=tr&url=')
+    ]
+    
+    all_tasks = []
+    for cat, res in sources:
+        all_tasks.extend(fetch_all_channels(cat, res))
+        
+    with ThreadPoolExecutor(max_workers=20) as ex:
+        futures = {ex.submit(resolve_url, ch[0].get('url'), ch[1]): ch for ch in all_tasks}
+        for f in as_completed(futures):
+            stream = f.result()
+            ch = futures[f][0]
+            name = ch.get('name', 'Unknown')
+            if stream and name not in seen_names:
+                seen_names.add(name)
+                final_content += f'#EXTINF:-1 tvg-logo="{ch.get("images", {}).get("logo", "")}",{name}\n{stream}\n'
 
     token = os.environ.get('GIST_TOKEN')
     if token:

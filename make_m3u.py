@@ -1,56 +1,53 @@
 import urllib.request, urllib.parse, json, os, time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 HEADERS = {'User-Agent': 'Mozilla/5.0'}
 
+def resolve_vavoo(ch, base_resolve):
+    try:
+        req = urllib.request.Request(base_resolve + urllib.parse.quote(ch.get('url', ''), safe=''), headers=HEADERS)
+        with urllib.request.urlopen(req, timeout=8) as res:
+            data = json.loads(res.read().decode('utf-8'))
+            if data.get('url'):
+                return data.get('url').replace("/hls/", "/hls/index.m3u8?t=" + str(int(time.time())) + "&")
+    except: pass
+    return None
+
+def is_turkish(name, tags):
+    tr_kws = ['tr', 'türk', 'turkey', 'turkish', 'spor', 'haber', 'sinema', 'atv', 'kanal d', 'show', 'star', 'trt', 'bein']
+    name_tags = (name + " " + " ".join(tags)).lower()
+    return any(kw in name_tags for kw in tr_kws)
+
 def get_group(name):
     n = name.lower()
-    if any(x in n for x in ['bein', 'spor', 'smart', 's sport', 'dazn', 'tivibu', 'nba']): return 'TR: Spor'
-    if any(x in n for x in ['sinema', 'movie', 'film', 'dizi', 'netflix', 'blutv']): return 'TR: Film & Dizi'
-    if any(x in n for x in ['haber', 'ntv', 'trt haber', 'cnn', 'habertürk', 'global', 'sözcü', 'halk']): return 'TR: Haber'
-    if any(x in n for x in ['trt 1', 'kanal d', 'atv', 'show', 'star', 'tv8', 'now', 'fox']): return 'TR: Ulusal'
-    if any(x in n for x in ['nat geo', 'discovery', 'history', 'belgesel']): return 'TR: Belgesel'
-    if any(x in n for x in ['cartoon', 'nick', 'disney', 'cocuk', 'baby', 'minika']): return 'TR: Çocuk'
+    if any(x in n for x in ['bein', 'spor', 'smart', 's sport', 'dazn', 'tivibu']): return 'TR: Spor'
+    if any(x in n for x in ['sinema', 'movie', 'film', 'dizi', 'netflix']): return 'TR: Film & Dizi'
+    if any(x in n for x in ['haber', 'ntv', 'trt haber', 'cnn', 'habertürk']): return 'TR: Haber'
+    if any(x in n for x in ['trt 1', 'kanal d', 'atv', 'show', 'star', 'tv8', 'now']): return 'TR: Ulusal'
     return 'TR: Diğer'
-
-def fetch_all_pages(cat_url):
-    all_items = []
-    cursor = None
-    while True:
-        # Cursor varsa ekle, yoksa başlangıç
-        url = cat_url + (f'?cursor={urllib.parse.quote(str(cursor))}' if cursor else '?')
-        try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=HEADERS), timeout=20) as res:
-                data = json.loads(res.read().decode('utf-8'))
-                batch = data.get('items', [])
-                if not batch: break
-                all_items.extend(batch)
-                cursor = data.get('nextCursor')
-                if not cursor: break # Sayfalama bitti
-        except: break
-    return all_items
 
 def main():
     final_content = '#EXTM3U refresh=1 cache=0\n'
     seen = set()
     
-    # 1. Kaynaklar (Vavoo + MediaHub) - Sayfalama destekli
-    sources = [
-        'https://vavoo.to/live/catalog/live/channels.json', 
-        'http://131.123.43.89/live/catalog/live/channels.json'
-    ]
-    
-    for url in sources:
-        items = fetch_all_pages(url)
-        for ch in items:
-            name = ch.get('name', 'Unknown')
-            # Hem Vavoo hem MediaHub için Türkçe filtreleme
-            if name not in seen and any(kw in name.lower() for kw in ['tr', 'türk', 'turkey', 'turkish']):
-                seen.add(name)
-                stream = ch.get('url', '') + ("&" if "?" in ch.get('url', '') else "?") + f"_t={int(time.time())}"
-                group = get_group(name)
-                final_content += f'#EXTINF:-1 group-title="{group}" tvg-logo="{ch.get("images", {}).get("logo", "")}",{name}\n{stream}\n'
+    # 1. Vavoo (Resolve ederek çekiyoruz)
+    try:
+        url = 'https://vavoo.to/live/catalog/live/channels.json'
+        with urllib.request.urlopen(urllib.request.Request(url, headers=HEADERS), timeout=20) as res:
+            items = json.loads(res.read().decode('utf-8')).get('items', [])
+            tasks = [(i, 'https://vavoo.to/live/resolve?url=') for i in items if is_turkish(i.get('name', ''), i.get('tags', []))]
+            with ThreadPoolExecutor(max_workers=20) as ex:
+                futures = {ex.submit(resolve_vavoo, t[0], t[1]): t[0] for t in tasks}
+                for f in as_completed(futures):
+                    stream = f.result()
+                    ch = futures[f]
+                    name = ch.get('name', 'Unknown')
+                    if stream and name not in seen:
+                        seen.add(name)
+                        final_content += f'#EXTINF:-1 group-title="{get_group(name)}" tvg-logo="{ch.get("images", {}).get("logo", "")}",{name}\n{stream}\n'
+    except: pass
 
-    # 2. Kaynak (IPTV-Org Türkiye)
+    # 2. IPTV-Org (Sabit ve Çalışan TR listesi)
     try:
         with urllib.request.urlopen('https://iptv-org.github.io/iptv/countries/tr.m3u', timeout=15) as res:
             lines = res.read().decode('utf-8').splitlines()

@@ -1,7 +1,7 @@
 name: IPTV Updater
 on:
   schedule:
-    - cron: '0 * * * *' # Her 1 saatte bir
+    - cron: '*/30 * * * *' # Her 1 saatte bir
   workflow_dispatch:
 jobs:
   update:
